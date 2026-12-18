@@ -1,30 +1,17 @@
-#include <Geode/Geode.hpp>
-#include <Geode/modify/EditorUI.hpp>
-using namespace geode::prelude;
+bool init(LevelEditorLayer* layer) {
+    if (!EditorUI::init(layer)) return false;
 
-class $modify(DecoEditorUI, EditorUI) {
-    bool init(LevelEditorLayer* layer) {
-        if (!EditorUI::init(layer)) return false;
+    auto winSize = CCDirector::get()->getWinSize();
 
-        auto btn = CCMenuItemSpriteExtra::create(
-            ButtonSprite::create("Deco"),
-            this, menu_selector(DecoEditorUI::onDeco)
-        );
-        auto menu = CCMenu::create();
-        menu->addChild(btn);
-        menu->setPosition({60.f, 40.f});
-        this->addChild(menu);
-        return true;
-    }
+    auto spr = ButtonSprite::create("Deco");
+    spr->setScale(0.5f);
+    auto btn = CCMenuItemSpriteExtra::create(
+        spr, this, menu_selector(DecoEditorUI::onDeco)
+    );
 
-    void onDeco(CCObject*) {
-        auto objs = this->getSelectedObjects();
-        if (objs->count() == 0) {
-            FLAlertLayer::create("Deco", "Pilih objek dulu!", "OK")->show();
-            return;
-        }
-        for (auto obj : CCArrayExt<GameObject*>(objs)) {
-            m_editorLayer->createObject(1, obj->getPosition() + ccp(0.f, 30.f), false);
-        }
-    }
-};
+    auto menu = CCMenu::create();
+    menu->addChild(btn);
+    menu->setPosition({190.f, winSize.height - 15.f});
+    this->addChild(menu, 100);
+    return true;
+}
