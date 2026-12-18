@@ -2,6 +2,7 @@
 #include <Geode/modify/EditorUI.hpp>
 #include <sstream>
 #include <vector>
+#include <algorithm>
 using namespace geode::prelude;
 
 class $modify(DecoEditorUI, EditorUI) {
@@ -11,7 +12,7 @@ class $modify(DecoEditorUI, EditorUI) {
     };
 
     std::string slotKey() {
-        return fmt::format("template{}", m_fields->slot);
+        return fmt::format("tpl2_slot{}", m_fields->slot);
     }
 
     bool init(LevelEditorLayer* layer) {
@@ -42,7 +43,7 @@ class $modify(DecoEditorUI, EditorUI) {
         menu->addChild(saveBtn);
         menu->addChild(decoBtn);
         menu->alignItemsVerticallyWithPadding(3.f);
-        menu->setPosition({90.f, winSize.height / 2 + 10.f});
+        menu->setPosition({130.f, winSize.height / 2 + 10.f});
         this->addChild(menu, 100);
         return true;
     }
@@ -61,17 +62,24 @@ class $modify(DecoEditorUI, EditorUI) {
             return;
         }
 
-        CCPoint origin = ccp(0.f, 0.f);
+        float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
         for (auto obj : CCArrayExt<GameObject*>(objs)) {
-            origin = origin + obj->getPosition();
+            auto p = obj->getPosition();
+            minX = std::min(minX, p.x);
+            maxX = std::max(maxX, p.x);
+            minY = std::min(minY, p.y);
+            maxY = std::max(maxY, p.y);
         }
-        origin = origin / static_cast<float>(objs->count());
+        CCPoint origin = ccp((minX + maxX) / 2.f, (minY + maxY) / 2.f);
 
         std::stringstream ss;
         for (auto obj : CCArrayExt<GameObject*>(objs)) {
             auto p = obj->getPosition() - origin;
             ss << obj->m_objectID << "," << p.x << "," << p.y << ","
-               << obj->getRotation() << "," << obj->getScale() << ";";
+               << obj->getRotation() << ","
+               << obj->m_scaleX << "," << obj->m_scaleY << ","
+               << (obj->m_isFlipX ? 1 : 0) << ","
+               << (obj->m_isFlipY ? 1 : 0) << ";";
         }
         Mod::get()->setSavedValue<std::string>(slotKey(), ss.str());
 
@@ -95,7 +103,7 @@ class $modify(DecoEditorUI, EditorUI) {
             return;
         }
 
-        struct Piece { int id; float x, y, rot, scale; };
+        struct Piece { int id; float x, y, rot, sx, sy; int fx, fy; };
         std::vector<Piece> pieces;
         std::stringstream ss(data);
         std::string item;
@@ -104,7 +112,8 @@ class $modify(DecoEditorUI, EditorUI) {
             std::stringstream is(item);
             Piece p;
             char c;
-            is >> p.id >> c >> p.x >> c >> p.y >> c >> p.rot >> c >> p.scale;
+            is >> p.id >> c >> p.x >> c >> p.y >> c >> p.rot >> c
+               >> p.sx >> c >> p.sy >> c >> p.fx >> c >> p.fy;
             pieces.push_back(p);
         }
 
@@ -115,7 +124,10 @@ class $modify(DecoEditorUI, EditorUI) {
                 );
                 if (o) {
                     o->setRotation(p.rot);
-                    o->setScale(p.scale);
+                    o->updateCustomScaleX(p.sx);
+                    o->updateCustomScaleY(p.sy);
+                    o->setFlipX(p.fx == 1);
+                    o->setFlipY(p.fy == 1);
                 }
             }
         }
