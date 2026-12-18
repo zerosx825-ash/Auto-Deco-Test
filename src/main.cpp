@@ -1,54 +1,122 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorUI.hpp>
+#include <sstream>
+#include <vector>
 using namespace geode::prelude;
 
-static constexpr int DECO_ID = 1;
-static constexpr float STEP = 30.f;
-
 class $modify(DecoEditorUI, EditorUI) {
+    struct Fields {
+        int slot = 1;
+        ButtonSprite* slotSpr = nullptr;
+    };
+
+    std::string slotKey() {
+        return fmt::format("template{}", m_fields->slot);
+    }
+
     bool init(LevelEditorLayer* layer) {
         if (!EditorUI::init(layer)) return false;
 
         auto winSize = CCDirector::get()->getWinSize();
-        auto spr = ButtonSprite::create("Deco");
-        spr->setScale(0.5f);
-        auto btn = CCMenuItemSpriteExtra::create(
-            spr, this, menu_selector(DecoEditorUI::onDeco)
-        );
         auto menu = CCMenu::create();
-        menu->addChild(btn);
-        menu->setPosition({190.f, winSize.height - 15.f});
+
+        m_fields->slotSpr = ButtonSprite::create("Slot 1");
+        m_fields->slotSpr->setScale(0.5f);
+        auto slotBtn = CCMenuItemSpriteExtra::create(
+            m_fields->slotSpr, this, menu_selector(DecoEditorUI::onSlot)
+        );
+
+        auto saveSpr = ButtonSprite::create("Save");
+        saveSpr->setScale(0.5f);
+        auto saveBtn = CCMenuItemSpriteExtra::create(
+            saveSpr, this, menu_selector(DecoEditorUI::onSave)
+        );
+
+        auto decoSpr = ButtonSprite::create("Deco");
+        decoSpr->setScale(0.5f);
+        auto decoBtn = CCMenuItemSpriteExtra::create(
+            decoSpr, this, menu_selector(DecoEditorUI::onDeco)
+        );
+
+        menu->addChild(slotBtn);
+        menu->addChild(saveBtn);
+        menu->addChild(decoBtn);
+        menu->alignItemsVerticallyWithPadding(3.f);
+        menu->setPosition({90.f, winSize.height / 2 + 10.f});
         this->addChild(menu, 100);
         return true;
     }
 
-    void onDeco(CCObject*) {
+    void onSlot(CCObject*) {
+        m_fields->slot = m_fields->slot % 3 + 1;
+        m_fields->slotSpr->setString(
+            fmt::format("Slot {}", m_fields->slot).c_str()
+        );
+    }
+
+    void onSave(CCObject*) {
         auto objs = this->getSelectedObjects();
         if (objs->count() == 0) {
-            FLAlertLayer::create("Deco", "Pilih objek dulu!", "OK")->show();
+            FLAlertLayer::create("Save", "Pilih objek deco dulu!", "OK")->show();
             return;
         }
 
-        std::vector<CCPoint> taken;
+        CCPoint origin = ccp(0.f, 0.f);
         for (auto obj : CCArrayExt<GameObject*>(objs)) {
-            taken.push_back(obj->getPosition());
+            origin = origin + obj->getPosition();
         }
-        auto isTaken = [&](CCPoint p) {
-            for (auto& t : taken) {
-                if (ccpDistance(t, p) < 1.f) return true;
-            }
-            return false;
-        };
+        origin = origin / static_cast<float>(objs->count());
 
-        CCPoint offsets[4] = {
-            {0.f, STEP}, {0.f, -STEP}, {STEP, 0.f}, {-STEP, 0.f}
-        };
+        std::stringstream ss;
         for (auto obj : CCArrayExt<GameObject*>(objs)) {
-            for (auto off : offsets) {
-                auto p = obj->getPosition() + off;
-                if (isTaken(p)) continue;
-                taken.push_back(p);
-                m_editorLayer->createObject(DECO_ID, p, false);
+            auto p = obj->getPosition() - origin;
+            ss << obj->m_objectID << "," << p.x << "," << p.y << ","
+               << obj->getRotation() << "," << obj->getScale() << ";";
+        }
+        Mod::get()->setSavedValue<std::string>(slotKey(), ss.str());
+
+        FLAlertLayer::create(
+            "Save",
+            fmt::format("Template slot {} disimpan ({} objek).",
+                        m_fields->slot, objs->count()),
+            "OK"
+        )->show();
+    }
+
+    void onDeco(CCObject*) {
+        auto data = Mod::get()->getSavedValue<std::string>(slotKey(), "");
+        if (data.empty()) {
+            FLAlertLayer::create("Deco", "Slot ini masih kosong. Save dulu.", "OK")->show();
+            return;
+        }
+        auto objs = this->getSelectedObjects();
+        if (objs->count() == 0) {
+            FLAlertLayer::create("Deco", "Pilih blok target dulu!", "OK")->show();
+            return;
+        }
+
+        struct Piece { int id; float x, y, rot, scale; };
+        std::vector<Piece> pieces;
+        std::stringstream ss(data);
+        std::string item;
+        while (std::getline(ss, item, ';')) {
+            if (item.empty()) continue;
+            std::stringstream is(item);
+            Piece p;
+            char c;
+            is >> p.id >> c >> p.x >> c >> p.y >> c >> p.rot >> c >> p.scale;
+            pieces.push_back(p);
+        }
+
+        for (auto target : CCArrayExt<GameObject*>(objs)) {
+            for (auto& p : pieces) {
+                auto o = m_editorLayer->createObject(
+                    p.id, target->getPosition() + ccp(p.x, p.y), false
+                );
+                if (o) {
+                    o->setRotation(p.rot);
+                    o->setScale(p.scale);
+                }
             }
         }
     }
